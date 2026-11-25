@@ -1,0 +1,316 @@
+---
+title: "Desigualdades de género en el mercado laboral: Gran Córdoba y total del país"
+subtitle: "Trabajo final - Curso ASET 2026. Programación y visualización de estadísticas laborales"
+author: "Micaela de Hernández"
+date: "Octubre de 2026"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    theme: flatly
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.width = 8, fig.height = 4.5, fig.align = "center")
+
+#Corre el script de procesamiento: carga la base, crea las variables, calcula las tablas
+#y las guarda en resultados/.
+suppressWarnings(source("procesamiento.R", encoding = "UTF-8"))
+```
+
+```{r preparar-graficos}
+#Funciones auxiliares para escribir números en el texto.
+p <- function(x, d = 1) formatC(x, format = "f", digits = d, decimal.mark = ",")
+m <- function(x) formatC(round(x), format = "d", big.mark = ".", decimal.mark = ",")
+pesos <- scales::label_number(big.mark = ".", decimal.mark = ",", prefix = "$")
+v <- function(tabla, sexo, columna) tabla[[columna]][tabla$Sexo == sexo]
+
+#Une la tabla del país y la de Córdoba en una sola, con una columna Region.
+por_region <- function(pais, cordoba) {
+  bind_rows(mutate(pais, Region = "Total país"),
+            mutate(cordoba, Region = "Gran Córdoba")) %>%
+    mutate(Region = factor(Region, levels = c("Total país", "Gran Córdoba")))
+}
+
+#Colores y estilo de los gráficos.
+colores <- c("Mujer" = "#7B3F8C", "Varón" = "#2A9D8F")
+fuente <- "Fuente: elaboración propia en base a EPH-INDEC, 1er trimestre de 2026."
+
+tema <- theme_minimal(base_size = 12) +
+  theme(legend.position = "top", legend.title = element_blank(),
+        panel.grid.minor = element_blank(), plot.caption = element_text(color = "grey40"),
+        plot.title.position = "plot", plot.title = element_text(size = 13, face = "bold"))
+
+#Nombres cortos para las ramas de actividad.
+acortar_rama <- function(x) {
+  case_when(
+    str_detect(x, "COMERCIO") ~ "Comercio",
+    str_detect(x, "HOGARES COMO EMPLEADORES") ~ "Trabajo en casas particulares",
+    str_detect(x, "SALUD") ~ "Salud y servicios sociales",
+    str_detect(x, "ENSEÑANZA") ~ "Enseñanza",
+    str_detect(x, "ADMINISTRACIÓN PÚBLICA") ~ "Administración pública",
+    str_detect(x, "ADMINISTRATIVAS Y SERVICIOS DE APOYO") ~ "Servicios administrativos y de apoyo",
+    str_detect(x, "CONSTRUCCIÓN") ~ "Construcción",
+    str_detect(x, "INDUSTRIA MANUFACTURERA") ~ "Industria manufacturera",
+    str_detect(x, "ALIMENTACION") ~ "Industria alimenticia",
+    str_detect(x, "TRANSPORTE") ~ "Transporte y almacenamiento",
+    str_detect(x, "ALOJAMIENTO") ~ "Hoteles y restaurantes",
+    str_detect(x, "OTRAS ACTIVIDADES DE SERVICIOS") ~ "Otros servicios",
+    str_detect(x, "PROFESIONALES, CIENTÍFICAS") ~ "Servicios profesionales",
+    TRUE ~ str_to_sentence(x))
+}
+
+#Tasas básicas en una sola tabla.
+tasas <- bind_rows(
+  por_region(Actividad.País.sexo, Actividad.Cba.sexo) %>%
+    transmute(Region, Sexo, Indicador = "Actividad", Tasa = Tasa.Actividad),
+  por_region(Empleo.País.sexo, Empleo.Córdoba.sexo) %>%
+    transmute(Region, Sexo, Indicador = "Empleo", Tasa = Tasa.Empleo),
+  por_region(Desempleo.País.sexo, Desempleo.Córdoba.sexo) %>%
+    transmute(Region, Sexo, Indicador = "Desempleo", Tasa = Tasa.Desempleo),
+  por_region(Subocupado.País.sexo, Subocupado.Córdoba.sexo) %>%
+    transmute(Region, Sexo, Indicador = "Subocupación", Tasa = Tasa.Subocupados)) %>%
+  mutate(Indicador = factor(Indicador, levels = c("Actividad", "Empleo", "Desempleo", "Subocupación")))
+
+informalidad <- por_region(Informalidad.País.sexo, Informalidad.Córdoba.sexo)
+informalidad.edad <- por_region(Informalidad.País.edad.sexo, Informalidad.Córdoba.edad.sexo) %>%
+  filter(Rango.etario != "0 a 13")
+ingresos <- por_region(Ingresos.horas.País.sexo, Ingresos.horas.Córdoba.sexo)
+ingresos.informalidad <- por_region(Ingresos.horas.País.sexo.informalidad, Ingresos.horas.Córdoba.sexo.informalidad)
+transferencias <- por_region(Transferencias.País.sexo, Transferencias.Córdoba.sexo)
+
+#Brechas de ingresos (cuánto menos ganan las mujeres que los varones, en %).
+brecha <- function(tabla, columna) 100 * (1 - v(tabla, "Mujer", columna) / v(tabla, "Varón", columna))
+```
+
+# Introducción
+
+Las desigualdades de género atraviesan de manera sistemática el mundo del trabajo. En Argentina, las mujeres participan menos del mercado laboral, sufren mayores niveles de desempleo y de precarización y perciben ingresos más bajos que los varones, aun cuando realizan tareas similares (Dirección Nacional de Economía, Igualdad y Género, 2020). Estas brechas se vinculan con la división sexual del trabajo, que asigna a las mujeres la mayor parte de las tareas domésticas y de cuidado no remuneradas y las concentra en sectores y puestos considerados "femeninos", habitualmente peor pagos (Superintendencia de Riesgos del Trabajo, 2021).
+
+Este trabajo actualiza y amplía ese diagnóstico con datos del primer trimestre de 2026, con un doble recorte: el **total de los aglomerados urbanos del país** y el **aglomerado Gran Córdoba**. La pregunta que lo orienta es: *¿cómo se expresan las desigualdades de género en el mercado laboral de Gran Córdoba, en comparación con el total del país, y qué papel juega en ellas la informalidad?*
+
+Para responderla se analizan, en primer lugar, las diferencias en el acceso al empleo. Luego, la informalidad laboral según sexo y edad. En tercer lugar, la segregación ocupacional, y por último, las brechas de ingresos y el peso de las transferencias del Estado.
+
+# Datos y metodología
+
+## Fuente
+
+Se utiliza la base individual de la **Encuesta Permanente de Hogares (EPH)** del INDEC, correspondiente al **primer trimestre de 2026**. La EPH releva 31 aglomerados urbanos; aquí se presenta el total de esos aglomerados ("Total país") y el aglomerado **Gran Córdoba** (código 13), que comprende la ciudad de Córdoba y su área circundante. La EPH no es representativa del total de la provincia de Córdoba, por lo que los resultados refieren solo a ese aglomerado.
+
+Todos los indicadores se calculan con los ponderadores de la encuesta: `PONDERA` para tasas y distribuciones, y `PONDIIO` para los ingresos de la ocupación principal, según indica el diseño de registro del INDEC (2026).
+
+La EPH releva el sexo en dos categorías (varón y mujer). Se utiliza esa clasificación por ser la disponible en la fuente, aunque no da cuenta de la diversidad de identidades de género.
+
+## Cantidad de casos
+
+La base del primer trimestre de 2026 contiene **`r m(nrow(EPH))` casos** (personas encuestadas) para el total del país, de los cuales **`r m(sum(EPH$AGLOMERADO == 13))`** corresponden a Gran Córdoba. El gráfico 1 muestra cómo se distribuyen los casos de Gran Córdoba según sexo y edad.
+
+```{r grafico-casos}
+ggplot(Casos.Córdoba, aes(x = Rango.etario, y = Casos, fill = Sexo)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  geom_text(aes(label = Casos), position = position_dodge(width = 0.8), vjust = -0.4, size = 3.3) +
+  scale_fill_manual(values = colores) +
+  labs(title = "Gráfico 1. Casos de la muestra por rango etario y sexo. Gran Córdoba",
+       x = "Rango etario", y = "Casos (sin ponderar)", caption = fuente) +
+  tema
+```
+
+Al tratarse de una muestra, algunos cruces para Gran Córdoba quedan con pocos casos. Por eso, en ese aglomerado se evitan las desagregaciones muy finas y algunos resultados se señalan como de lectura cautelosa.
+
+## Definición de informalidad
+
+Se construyó la variable `Informales`, que aplica a la **población asalariada ocupada**. Se considera **informal** a quien no tiene descuento jubilatorio en su ocupación principal (`PP07H == 2`) y **formal** a quien sí lo tiene (`PP07H == 1`). Esta pregunta se realiza solo a asalariados y asalariadas (INDEC, 2026, p. 24), por lo que la variable no se aplica a cuentapropistas, patrones ni trabajadores familiares. La falta de registro en la seguridad social se toma aquí como la expresión más directa de la precariedad laboral.
+
+# Inserción laboral de mujeres y varones
+
+```{r grafico-tasas, fig.height = 5.5}
+ggplot(tasas, aes(x = Region, y = Tasa, fill = Sexo)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  geom_text(aes(label = p(Tasa)), position = position_dodge(width = 0.8), vjust = -0.4, size = 3.2) +
+  facet_wrap(~ Indicador, scales = "free_y") +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  scale_fill_manual(values = colores) +
+  labs(title = "Gráfico 2. Tasas de actividad, empleo, desempleo y subocupación por sexo (%)",
+       x = NULL, y = "%", caption = fuente) +
+  tema
+```
+
+Las mujeres participan menos del mercado de trabajo. En Gran Córdoba, la tasa de actividad (personas de 14 años y más) es de `r p(v(Actividad.Cba.sexo, "Mujer", "Tasa.Actividad"))`% para las mujeres frente a `r p(v(Actividad.Cba.sexo, "Varón", "Tasa.Actividad"))`% para los varones; en el total del país, `r p(v(Actividad.País.sexo, "Mujer", "Tasa.Actividad"))`% y `r p(v(Actividad.País.sexo, "Varón", "Tasa.Actividad"))`%, respectivamente. Lo mismo ocurre con la tasa de empleo: en Gran Córdoba trabaja el `r p(v(Empleo.Córdoba.sexo, "Mujer", "Tasa.Empleo"))`% de las mujeres y el `r p(v(Empleo.Córdoba.sexo, "Varón", "Tasa.Empleo"))`% de los varones.
+
+Además, cuando buscan trabajo, a las mujeres les cuesta más conseguirlo: la tasa de desempleo femenina es de `r p(v(Desempleo.Córdoba.sexo, "Mujer", "Tasa.Desempleo"))`% en Gran Córdoba (`r p(v(Desempleo.Córdoba.sexo, "Varón", "Tasa.Desempleo"))`% para los varones), una brecha mayor que la del total del país (`r p(v(Desempleo.País.sexo, "Mujer", "Tasa.Desempleo"))`% y `r p(v(Desempleo.País.sexo, "Varón", "Tasa.Desempleo"))`%). En cuanto a la subocupación, en el total del país afecta más a las mujeres (`r p(v(Subocupado.País.sexo, "Mujer", "Tasa.Subocupados"))`% frente a `r p(v(Subocupado.País.sexo, "Varón", "Tasa.Subocupados"))`%), mientras que en Gran Córdoba los niveles son altos y similares para ambos sexos (`r p(v(Subocupado.Córdoba.sexo, "Mujer", "Tasa.Subocupados"))`% y `r p(v(Subocupado.Córdoba.sexo, "Varón", "Tasa.Subocupados"))`%).
+
+# Informalidad laboral
+
+```{r grafico-informalidad, fig.height = 4}
+ggplot(informalidad, aes(x = Region, y = Tasa.Informalidad, fill = Sexo)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  geom_text(aes(label = p(Tasa.Informalidad)), position = position_dodge(width = 0.8), vjust = -0.4, size = 3.5) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+  scale_fill_manual(values = colores) +
+  labs(title = "Gráfico 3. Tasa de informalidad de asalariados/as por sexo (%)",
+       subtitle = "Asalariados/as sin descuento jubilatorio sobre el total de asalariados/as",
+       x = NULL, y = "%", caption = fuente) +
+  tema
+```
+
+La informalidad es mayor en Gran Córdoba que en el total del país (`r p(Informalidad.Córdoba$Tasa.Informalidad)`% y `r p(Informalidad.País$Tasa.Informalidad)`% de los asalariados y asalariadas, respectivamente) y en ambos casos afecta más a las mujeres. La brecha es más amplia en Gran Córdoba: la mitad de las asalariadas (`r p(v(Informalidad.Córdoba.sexo, "Mujer", "Tasa.Informalidad"))`%) no tiene descuento jubilatorio, frente al `r p(v(Informalidad.Córdoba.sexo, "Varón", "Tasa.Informalidad"))`% de los varones; en el total del país, los valores son `r p(v(Informalidad.País.sexo, "Mujer", "Tasa.Informalidad"))`% y `r p(v(Informalidad.País.sexo, "Varón", "Tasa.Informalidad"))`%.
+
+
+```{r grafico-informalidad-edad, fig.height = 5}
+ggplot(informalidad.edad, aes(x = Rango.etario, y = Tasa.Informalidad, fill = Sexo)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  geom_text(aes(label = round(Tasa.Informalidad)), position = position_dodge(width = 0.8), vjust = -0.4, size = 3) +
+  facet_wrap(~ Region) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+  scale_fill_manual(values = colores) +
+  labs(title = "Gráfico 4. Tasa de informalidad de asalariados/as por rango etario y sexo (%)",
+       x = "Rango etario", y = "%",
+       caption = paste(fuente, "\nEn Gran Córdoba, el grupo de 65 años y más tiene muy pocos casos (9 mujeres y 9 varones asalariados).")) +
+  tema +
+  theme(axis.text.x = element_text(size = 9))
+```
+
+La informalidad es muy alta entre las y los jóvenes de 14 a 24 años, sin grandes diferencias por sexo. La brecha de género aparece en las edades adultas: en el total del país, entre los 35 y los 64 años la informalidad de las mujeres supera en 7 a 13 puntos a la de los varones. En Gran Córdoba la brecha es aún mayor en el grupo de 25 a 34 años (`r p(Informalidad.Córdoba.edad.sexo$Tasa.Informalidad[Informalidad.Córdoba.edad.sexo$Rango.etario == "25 a 34" & Informalidad.Córdoba.edad.sexo$Sexo == "Mujer"])`% frente a `r p(Informalidad.Córdoba.edad.sexo$Tasa.Informalidad[Informalidad.Córdoba.edad.sexo$Rango.etario == "25 a 34" & Informalidad.Córdoba.edad.sexo$Sexo == "Varón"])`%) y en el de 50 a 64 años. Se trata de edades que coinciden con la etapa de crianza y de mayor carga de cuidados, aunque estos datos por sí solos no permiten establecer una relación causal. Dado el tamaño de la muestra de Gran Córdoba, estos resultados deben leerse con cautela; el grupo de 65 años y más, compuesto en su mayoría por población jubilada, tiene muy pocos casos y no permite sacar conclusiones.
+
+# Segregación ocupacional
+
+## Segregación horizontal: las ramas de actividad
+
+```{r grafico-ramas, fig.height = 5.5}
+ramas.principales <- Caes.Córdoba.FTF.sexo %>%
+  group_by(Rama.de.Actividad) %>%
+  summarise(Total = sum(Poblacion)) %>%
+  slice_max(Total, n = 9) %>%
+  pull(Rama.de.Actividad)
+
+Caes.Córdoba.FTF.sexo %>%
+  filter(Rama.de.Actividad %in% ramas.principales) %>%
+  mutate(Rama = acortar_rama(Rama.de.Actividad)) %>%
+  ggplot(aes(x = Porcentaje, y = reorder(Rama, Porcentaje), fill = Sexo)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  geom_text(aes(label = p(Porcentaje)), position = position_dodge(width = 0.8), hjust = -0.15, size = 3) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.12))) +
+  scale_fill_manual(values = colores) +
+  labs(title = "Gráfico 5. Ocupadas y ocupados por rama de actividad (%)",
+       subtitle = "Gran Córdoba. Principales ramas. Cada sexo suma 100% entre todas las ramas",
+       x = "% del total de ocupadas / ocupados", y = NULL, caption = fuente) +
+  tema
+```
+
+Mujeres y varones se insertan en ramas distintas. En Gran Córdoba, después del comercio, las mujeres ocupadas se concentran en el **trabajo en casas particulares** (`r p(Caes.Córdoba.FTF.sexo$Porcentaje[Caes.Córdoba.FTF.sexo$Sexo == "Mujer" & str_detect(Caes.Córdoba.FTF.sexo$Rama.de.Actividad, "HOGARES COMO EMPLEADORES")])`%), **salud y servicios sociales** (`r p(Caes.Córdoba.FTF.sexo$Porcentaje[Caes.Córdoba.FTF.sexo$Sexo == "Mujer" & str_detect(Caes.Córdoba.FTF.sexo$Rama.de.Actividad, "SALUD")])`%) y **enseñanza** (`r p(Caes.Córdoba.FTF.sexo$Porcentaje[Caes.Córdoba.FTF.sexo$Sexo == "Mujer" & Caes.Córdoba.FTF.sexo$Rama.de.Actividad == "ENSEÑANZA"])`%), actividades vinculadas al cuidado de otras personas. Los varones, en cambio, se concentran en la construcción, la industria y el transporte.
+
+Visto desde cada rama, la feminización de algunas actividades es muy marcada: en Gran Córdoba, las mujeres son el `r p(Caes.Córdoba.sexo$Porcentaje[Caes.Córdoba.sexo$Sexo == "Mujer" & str_detect(Caes.Córdoba.sexo$Rama.de.Actividad, "HOGARES COMO EMPLEADORES")])`% de quienes trabajan en casas particulares, el `r p(Caes.Córdoba.sexo$Porcentaje[Caes.Córdoba.sexo$Sexo == "Mujer" & str_detect(Caes.Córdoba.sexo$Rama.de.Actividad, "SALUD")])`% en salud y el `r p(Caes.Córdoba.sexo$Porcentaje[Caes.Córdoba.sexo$Sexo == "Mujer" & Caes.Córdoba.sexo$Rama.de.Actividad == "ENSEÑANZA"])`% en enseñanza, mientras que representan apenas el `r p(Caes.Córdoba.sexo$Porcentaje[Caes.Córdoba.sexo$Sexo == "Mujer" & Caes.Córdoba.sexo$Rama.de.Actividad == "CONSTRUCCIÓN"])`% en la construcción.
+
+## Segregación vertical: jerarquía y calificación
+
+```{r grafico-cno, fig.height = 5.5}
+calificacion <- por_region(CNO.Calificación.País.sexo, CNO.Calificación.Córdoba.sexo) %>%
+  filter(CALIFICACION %in% c("Profesionales", "Técnicos", "Operativos", "No calificados")) %>%
+  transmute(Region, Sexo, Dimension = "Calificación", Categoria = CALIFICACION, Porcentaje)
+
+jerarquia <- por_region(CNO.Jerarquía.País.sexo, CNO.Jerarquía.Córdoba.sexo) %>%
+  filter(JERARQUIA %in% c("Dirección", "Jefes", "Cuenta propia", "Trabajadores asalariados")) %>%
+  transmute(Region, Sexo, Dimension = "Jerarquía", Categoria = JERARQUIA, Porcentaje)
+
+bind_rows(calificacion, jerarquia) %>%
+  filter(Region == "Gran Córdoba") %>%
+  mutate(Categoria = factor(Categoria, levels = c("Profesionales", "Técnicos", "Operativos", "No calificados",
+                                                  "Dirección", "Jefes", "Cuenta propia", "Trabajadores asalariados"))) %>%
+  ggplot(aes(x = Porcentaje, y = fct_rev(Categoria), fill = Sexo)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  geom_text(aes(label = p(Porcentaje)), position = position_dodge(width = 0.8), hjust = -0.15, size = 3) +
+  facet_wrap(~ Dimension, scales = "free_y") +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.15))) +
+  scale_fill_manual(values = colores) +
+  labs(title = "Gráfico 6. Ocupadas y ocupados según calificación y jerarquía del puesto (%)",
+       subtitle = "Gran Córdoba",
+       x = "% del total de ocupadas / ocupados", y = NULL, caption = fuente) +
+  tema
+```
+
+En cuanto a la jerarquía, los puestos de dirección y jefatura son más frecuentes entre los varones: en Gran Córdoba, el `r p(sum(CNO.Jerarquía.Córdoba.sexo$Porcentaje[CNO.Jerarquía.Córdoba.sexo$Sexo == "Varón" & CNO.Jerarquía.Córdoba.sexo$JERARQUIA %in% c("Dirección", "Jefes")]))`% de los ocupados tiene un puesto de dirección o jefatura, frente al `r p(sum(CNO.Jerarquía.Córdoba.sexo$Porcentaje[CNO.Jerarquía.Córdoba.sexo$Sexo == "Mujer" & CNO.Jerarquía.Córdoba.sexo$JERARQUIA %in% c("Dirección", "Jefes")]))`% de las ocupadas, lo que expresa la persistencia de un "techo de cristal".
+
+La calificación muestra un patrón polarizado. Las mujeres tienen una presencia algo mayor que los varones en puestos profesionales y técnicos, pero también están mucho más representadas en los puestos **no calificados**: en Gran Córdoba, el `r p(v(filter(CNO.Calificación.Córdoba.sexo, CALIFICACION == "No calificados"), "Mujer", "Porcentaje"))`% de las ocupadas está en esa situación, frente al `r p(v(filter(CNO.Calificación.Córdoba.sexo, CALIFICACION == "No calificados"), "Varón", "Porcentaje"))`% de los varones. Esto se relaciona con el peso del trabajo en casas particulares, que se clasifica mayormente como no calificado.
+
+# Ingresos laborales y transferencias del Estado
+
+## Brecha de ingresos
+
+```{r grafico-ingresos, fig.height = 4.5}
+ingresos %>%
+  select(Region, Sexo, `Ingreso mensual` = Ingreso.promedio, `Ingreso por hora` = Ingreso.por.hora) %>%
+  pivot_longer(c(`Ingreso mensual`, `Ingreso por hora`), names_to = "Indicador", values_to = "Monto") %>%
+  ggplot(aes(x = Region, y = Monto, fill = Sexo)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  geom_text(aes(label = paste0("$", m(Monto))), position = position_dodge(width = 0.8), vjust = -0.4, size = 3) +
+  facet_wrap(~ Indicador, scales = "free_y") +
+  scale_y_continuous(labels = pesos, expand = expansion(mult = c(0, 0.12))) +
+  scale_fill_manual(values = colores) +
+  labs(title = "Gráfico 7. Ingreso promedio de la ocupación principal por sexo",
+       subtitle = "Ocupadas y ocupados con ingresos declarados. Pesos corrientes",
+       x = NULL, y = NULL, caption = fuente) +
+  tema
+```
+
+Las mujeres ocupadas de Gran Córdoba perciben por su ocupación principal un ingreso mensual promedio de $`r m(v(Ingresos.horas.Córdoba.sexo, "Mujer", "Ingreso.promedio"))`, un **`r p(brecha(Ingresos.horas.Córdoba.sexo, "Ingreso.promedio"))`% menos** que los varones ($`r m(v(Ingresos.horas.Córdoba.sexo, "Varón", "Ingreso.promedio"))`). En el total del país la brecha mensual es de `r p(brecha(Ingresos.horas.País.sexo, "Ingreso.promedio"))`%.
+
+Una parte de esa diferencia se explica porque las mujeres trabajan menos horas remuneradas (`r p(v(Ingresos.horas.Córdoba.sexo, "Mujer", "Horas.semanales"))` horas semanales en promedio frente a `r p(v(Ingresos.horas.Córdoba.sexo, "Varón", "Horas.semanales"))` en Gran Córdoba), lo que a su vez se vincula con la carga de tareas de cuidado no remuneradas. Sin embargo, la brecha persiste al comparar el **ingreso por hora**: en Gran Córdoba las mujeres ganan un `r p(brecha(Ingresos.horas.Córdoba.sexo, "Ingreso.por.hora"))`% menos por cada hora trabajada (`r p(brecha(Ingresos.horas.País.sexo, "Ingreso.por.hora"))`% en el total del país).
+
+```{r grafico-ingresos-informalidad, fig.height = 4.5}
+ggplot(ingresos.informalidad, aes(x = Informales, y = Ingreso.promedio, fill = Sexo)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  geom_text(aes(label = paste0("$", m(Ingreso.promedio))), position = position_dodge(width = 0.8), vjust = -0.4, size = 2.8) +
+  facet_wrap(~ Region) +
+  scale_y_continuous(labels = pesos, expand = expansion(mult = c(0, 0.12))) +
+  scale_fill_manual(values = colores) +
+  labs(title = "Gráfico 8. Ingreso mensual de asalariados/as según informalidad y sexo",
+       x = NULL, y = NULL, caption = fuente) +
+  tema
+```
+
+La informalidad y el género se combinan: las asalariadas informales son el grupo con menores ingresos. En el total del país, una asalariada informal gana en promedio $`r m(Ingresos.horas.País.sexo.informalidad$Ingreso.promedio[Ingresos.horas.País.sexo.informalidad$Informales == "Informal" & Ingresos.horas.País.sexo.informalidad$Sexo == "Mujer"])` por mes, menos de la mitad que una asalariada formal ($`r m(Ingresos.horas.País.sexo.informalidad$Ingreso.promedio[Ingresos.horas.País.sexo.informalidad$Informales == "Formal" & Ingresos.horas.País.sexo.informalidad$Sexo == "Mujer"])`) y bastante menos que un varón informal ($`r m(Ingresos.horas.País.sexo.informalidad$Ingreso.promedio[Ingresos.horas.País.sexo.informalidad$Informales == "Informal" & Ingresos.horas.País.sexo.informalidad$Sexo == "Varón"])`).
+
+## Transferencias del Estado
+
+```{r grafico-transferencias, fig.height = 4.5}
+transferencias %>%
+  select(Region, Sexo, `AUH / Asig. por Embarazo` = Porc.AUH, `Alguna transferencia` = Porc.Alguna) %>%
+  pivot_longer(-c(Region, Sexo), names_to = "Transferencia", values_to = "Porcentaje") %>%
+  mutate(Transferencia = factor(Transferencia, levels = c("AUH / Asig. por Embarazo", "Alguna transferencia"))) %>%
+  ggplot(aes(x = Region, y = Porcentaje, fill = Sexo)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  geom_text(aes(label = p(Porcentaje)), position = position_dodge(width = 0.8), vjust = -0.4, size = 3.2) +
+  facet_wrap(~ Transferencia) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+  scale_fill_manual(values = colores) +
+  labs(title = "Gráfico 9. Ocupadas y ocupados que reciben transferencias del Estado (%)",
+       subtitle = "Alguna transferencia: AUH / Asig. por Embarazo, planes sociales, seguro de desempleo o Progresar",
+       x = NULL, y = "%", caption = fuente) +
+  tema
+```
+
+Por último, las transferencias monetarias del Estado (sin contar jubilaciones y pensiones) llegan casi exclusivamente a través de las mujeres. Aun entre la población ocupada, el `r p(v(Transferencias.Córdoba.sexo, "Mujer", "Porc.AUH"))`% de las mujeres de Gran Córdoba cobra la Asignación Universal por Hijo o por Embarazo, frente al `r p(v(Transferencias.Córdoba.sexo, "Varón", "Porc.AUH"))`% de los varones (`r p(v(Transferencias.País.sexo, "Mujer", "Porc.AUH"))`% y `r p(v(Transferencias.País.sexo, "Varón", "Porc.AUH"))`% en el total del país). Este dato no indica que las mujeres sean las destinatarias de la AUH, sino que la titularidad y la gestión de estas prestaciones, que la normativa otorga prioritariamente a la madre, recaen sobre ellas, como parte de la organización desigual de los cuidados.
+
+# Conclusiones
+
+Los datos del primer trimestre de 2026 confirman la persistencia de desigualdades de género en todas las dimensiones analizadas, y muestran que en Gran Córdoba varias de ellas son más pronunciadas que en el total del país:
+
+- **Acceso al empleo:** las mujeres participan menos del mercado laboral y tienen más desempleo, con una brecha de desempleo mayor en Gran Córdoba.
+- **Informalidad:** en el total del país, la informalidad afecta más a las asalariadas, con una brecha que se concentra en las edades adultas, que coinciden con la etapa de mayor carga de cuidados. En Gran Córdoba la informalidad es más alta en general y en este trimestre también es mayor entre las mujeres, aunque el tamaño de la muestra obliga a tomar esa diferencia con cautela.
+- **Segregación:** las mujeres se concentran en ramas vinculadas al cuidado (trabajo en casas particulares, salud y enseñanza), en puestos no calificados y acceden menos a puestos de dirección y jefatura.
+- **Ingresos:** las mujeres de Gran Córdoba ganan alrededor de un `r round(brecha(Ingresos.horas.Córdoba.sexo, "Ingreso.promedio"))`% menos por mes y un `r round(brecha(Ingresos.horas.Córdoba.sexo, "Ingreso.por.hora"))`% menos por hora que los varones; las asalariadas informales son el grupo de menores ingresos.
+- **Transferencias:** la gestión de las transferencias vinculadas a la crianza recae casi por completo en las mujeres, incluso entre quienes tienen un empleo.
+
+En conjunto, estos resultados muestran que la informalidad y la división sexual del trabajo se refuerzan mutuamente, y señalan la necesidad de políticas que aborden de manera conjunta el registro laboral, la distribución de los cuidados y la igualdad salarial.
+
+# Referencias
+
+Dirección Nacional de Economía, Igualdad y Género (2020). *Las brechas de género en la Argentina: estado de situación y desafíos*. Ministerio de Economía de la Nación.
+
+Instituto Nacional de Estadística y Censos (2026). *Encuesta Permanente de Hogares. Diseño de registros y estructura para las bases preliminares Hogar y Personas*. Agosto de 2026.
+
+Instituto Nacional de Estadística y Censos (2026). *Encuesta Permanente de Hogares. Base de microdatos individual, primer trimestre de 2026*.
+
+Superintendencia de Riesgos del Trabajo (2021). *Desigualdades de género en el mercado de trabajo argentino*. Observatorio de Salud y Seguridad en el Trabajo.

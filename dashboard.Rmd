@@ -1,0 +1,321 @@
+---
+title: "Desigualdades de género en el mercado laboral - EPH 1T 2026"
+author: "Micaela de Hernández"
+output:
+  flexdashboard::flex_dashboard:
+    orientation: rows
+    vertical_layout: fill
+    theme: flatly
+---
+
+```{r setup, include=FALSE}
+#Dashboard construido a partir de los datos procesados que guarda procesamiento.R en resultados/.
+#Antes de generarlo hay que correr procesamiento.R al menos una vez.
+library(tidyverse)
+library(flexdashboard)
+library(DT)
+
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+
+leer <- function(nombre) read_csv(file.path("resultados", paste0(nombre, ".csv")), show_col_types = FALSE)
+
+#Une la tabla del país y la de Córdoba en una sola, con una columna Region.
+por_region <- function(pais, cordoba) {
+  bind_rows(mutate(leer(pais), Region = "Total país"),
+            mutate(leer(cordoba), Region = "Gran Córdoba")) %>%
+    mutate(Region = factor(Region, levels = c("Total país", "Gran Córdoba")))
+}
+
+p <- function(x, d = 1) formatC(x, format = "f", digits = d, decimal.mark = ",")
+m <- function(x) formatC(round(x), format = "d", big.mark = ".", decimal.mark = ",")
+v <- function(tabla, sexo, columna) tabla[[columna]][tabla$Sexo == sexo]
+pesos <- scales::label_number(big.mark = ".", decimal.mark = ",", prefix = "$")
+
+colores <- c("Mujer" = "#7B3F8C", "Varón" = "#2A9D8F")
+tema <- theme_minimal(base_size = 12) +
+  theme(legend.position = "top", legend.title = element_blank(), panel.grid.minor = element_blank())
+
+barras <- function(datos, x, y, etiqueta = p) {
+  ggplot(datos, aes(x = {{ x }}, y = {{ y }}, fill = Sexo)) +
+    geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+    geom_text(aes(label = etiqueta({{ y }})), position = position_dodge(width = 0.8), vjust = -0.4, size = 3) +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+    scale_fill_manual(values = colores) +
+    labs(x = NULL, y = NULL) +
+    tema
+}
+
+acortar_rama <- function(x) {
+  case_when(
+    str_detect(x, "COMERCIO") ~ "Comercio",
+    str_detect(x, "HOGARES COMO EMPLEADORES") ~ "Casas particulares",
+    str_detect(x, "SALUD") ~ "Salud",
+    str_detect(x, "ENSEÑANZA") ~ "Enseñanza",
+    str_detect(x, "ADMINISTRACIÓN PÚBLICA") ~ "Administración pública",
+    str_detect(x, "ADMINISTRATIVAS Y SERVICIOS DE APOYO") ~ "Servicios administrativos",
+    str_detect(x, "CONSTRUCCIÓN") ~ "Construcción",
+    str_detect(x, "INDUSTRIA MANUFACTURERA") ~ "Industria",
+    str_detect(x, "ALIMENTACION") ~ "Industria alimenticia",
+    str_detect(x, "TRANSPORTE") ~ "Transporte",
+    str_detect(x, "ALOJAMIENTO") ~ "Hoteles y restaurantes",
+    TRUE ~ str_to_sentence(x))
+}
+
+#Datos procesados.
+informalidad.cba <- leer("Informalidad.Cordoba.sexo")
+ingresos.cba <- leer("Ingresos.horas.Cordoba.sexo")
+transferencias.cba <- leer("Transferencias.Cordoba.sexo")
+desempleo.cba <- leer("Desempleo.Cordoba.sexo")
+
+tasas <- bind_rows(
+  por_region("Actividad.Pais.sexo", "Actividad.Cba.sexo") %>% transmute(Region, Sexo, Indicador = "Actividad", Tasa = Tasa.Actividad),
+  por_region("Empleo.Pais.sexo", "Empleo.Cordoba.sexo") %>% transmute(Region, Sexo, Indicador = "Empleo", Tasa = Tasa.Empleo),
+  por_region("Desempleo.Pais.sexo", "Desempleo.Cordoba.sexo") %>% transmute(Region, Sexo, Indicador = "Desempleo", Tasa = Tasa.Desempleo),
+  por_region("Subocupado.Pais.sexo", "Subocupado.Cordoba.sexo") %>% transmute(Region, Sexo, Indicador = "Subocupación", Tasa = Tasa.Subocupados)) %>%
+  mutate(Indicador = factor(Indicador, levels = c("Actividad", "Empleo", "Desempleo", "Subocupación")))
+
+edades <- c("14 a 24", "25 a 34", "35 a 49", "50 a 64", "65 y más")
+```
+
+Resumen
+=====================================
+
+Row
+-------------------------------------
+
+### Informalidad de asalariadas (Gran Córdoba)
+
+```{r}
+valueBox(paste0(p(v(informalidad.cba, "Mujer", "Tasa.Informalidad")), "%"),
+         caption = paste0("Informalidad de asalariadas en Gran Córdoba (varones: ", p(v(informalidad.cba, "Varón", "Tasa.Informalidad")), "%)"),
+         icon = "fa-briefcase", color = "#7B3F8C")
+```
+
+### Brecha de ingreso mensual (Gran Córdoba)
+
+```{r}
+brecha <- 100 * (1 - v(ingresos.cba, "Mujer", "Ingreso.promedio") / v(ingresos.cba, "Varón", "Ingreso.promedio"))
+valueBox(paste0(p(brecha), "%"),
+         caption = "Cuánto menos ganan por mes las mujeres que los varones en su ocupación principal (Gran Córdoba)",
+         icon = "fa-money-bill", color = "#5E548E")
+```
+
+### Desempleo de mujeres (Gran Córdoba)
+
+```{r}
+valueBox(paste0(p(v(desempleo.cba, "Mujer", "Tasa.Desempleo")), "%"),
+         caption = paste0("Tasa de desempleo de mujeres en Gran Córdoba (varones: ", p(v(desempleo.cba, "Varón", "Tasa.Desempleo")), "%)"),
+         icon = "fa-user", color = "#2A9D8F")
+```
+
+### Ocupadas que cobran AUH (Gran Córdoba)
+
+```{r}
+valueBox(paste0(p(v(transferencias.cba, "Mujer", "Porc.AUH")), "%"),
+         caption = paste0("Ocupadas que cobran AUH / Asig. por Embarazo en Gran Córdoba (varones: ", p(v(transferencias.cba, "Varón", "Porc.AUH")), "%)"),
+         icon = "fa-child", color = "#264653")
+```
+
+Row
+-------------------------------------
+
+### Tasas de actividad, empleo, desempleo y subocupación por sexo (%)
+
+```{r fig.width = 10}
+barras(tasas, Region, Tasa) + facet_wrap(~ Indicador, nrow = 1, scales = "free_y")
+```
+
+Informalidad
+=====================================
+
+Row
+-------------------------------------
+
+### Tasa de informalidad de asalariados/as por sexo (%)
+
+```{r}
+barras(por_region("Informalidad.Pais.sexo", "Informalidad.Cordoba.sexo"), Region, Tasa.Informalidad)
+```
+
+### Tasa de informalidad por rango etario y sexo (%)
+
+```{r fig.width = 8}
+por_region("Informalidad.Pais.edad.sexo", "Informalidad.Cordoba.edad.sexo") %>%
+  filter(Rango.etario %in% edades) %>%
+  mutate(Rango.etario = factor(Rango.etario, levels = edades)) %>%
+  barras(Rango.etario, Tasa.Informalidad, etiqueta = function(x) round(x)) +
+  facet_wrap(~ Region) +
+  labs(caption = "En Gran Córdoba, el grupo de 65 años y más tiene muy pocos casos.")
+```
+
+Row
+-------------------------------------
+
+### Casos de la muestra por rango etario y sexo. Gran Córdoba
+
+```{r}
+leer("Casos.Cordoba") %>%
+  mutate(Rango.etario = factor(Rango.etario, levels = c("0 a 13", edades))) %>%
+  barras(Rango.etario, Casos, etiqueta = function(x) x)
+```
+
+### Tasa de informalidad por rama y sexo. Total país (%)
+
+```{r}
+leer("Informalidad.Pais.rama.sexo") %>%
+  mutate(Rama = acortar_rama(Rama.de.Actividad)) %>%
+  filter(Rama %in% c("Comercio", "Casas particulares", "Salud", "Enseñanza", "Construcción", "Industria", "Hoteles y restaurantes")) %>%
+  ggplot(aes(x = Tasa.Informalidad, y = reorder(Rama, Tasa.Informalidad), fill = Sexo)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  geom_text(aes(label = round(Tasa.Informalidad)), position = position_dodge(width = 0.8), hjust = -0.2, size = 3) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.12))) +
+  scale_fill_manual(values = colores) +
+  labs(x = NULL, y = NULL) +
+  tema
+```
+
+Segregación
+=====================================
+
+Row {.tabset}
+-------------------------------------
+
+### Ramas de actividad - Gran Córdoba
+
+```{r fig.width = 10}
+grafico_ramas <- function(archivo) {
+  datos <- leer(archivo)
+  principales <- datos %>% group_by(Rama.de.Actividad) %>% summarise(Total = sum(Poblacion)) %>%
+    slice_max(Total, n = 9) %>% pull(Rama.de.Actividad)
+  datos %>%
+    filter(Rama.de.Actividad %in% principales) %>%
+    mutate(Rama = acortar_rama(Rama.de.Actividad)) %>%
+    ggplot(aes(x = Porcentaje, y = reorder(Rama, Porcentaje), fill = Sexo)) +
+    geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+    geom_text(aes(label = p(Porcentaje)), position = position_dodge(width = 0.8), hjust = -0.15, size = 3) +
+    scale_x_continuous(expand = expansion(mult = c(0, 0.12))) +
+    scale_fill_manual(values = colores) +
+    labs(x = "% del total de ocupadas / ocupados", y = NULL) +
+    tema
+}
+grafico_ramas("Caes.Cordoba.FTF.sexo")
+```
+
+### Ramas de actividad - Total país
+
+```{r fig.width = 10}
+grafico_ramas("Caes.Pais.FTF.sexo")
+```
+
+### Calificación y jerarquía - Gran Córdoba
+
+```{r fig.width = 10}
+grafico_cno <- function(calificacion, jerarquia) {
+  bind_rows(
+    leer(calificacion) %>% filter(CALIFICACION %in% c("Profesionales", "Técnicos", "Operativos", "No calificados")) %>%
+      transmute(Sexo, Dimension = "Calificación", Categoria = CALIFICACION, Porcentaje),
+    leer(jerarquia) %>% filter(JERARQUIA %in% c("Dirección", "Jefes", "Cuenta propia", "Trabajadores asalariados")) %>%
+      transmute(Sexo, Dimension = "Jerarquía", Categoria = JERARQUIA, Porcentaje)) %>%
+    mutate(Categoria = factor(Categoria, levels = c("Profesionales", "Técnicos", "Operativos", "No calificados",
+                                                    "Dirección", "Jefes", "Cuenta propia", "Trabajadores asalariados"))) %>%
+    ggplot(aes(x = Porcentaje, y = fct_rev(Categoria), fill = Sexo)) +
+    geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+    geom_text(aes(label = p(Porcentaje)), position = position_dodge(width = 0.8), hjust = -0.15, size = 3) +
+    facet_wrap(~ Dimension, scales = "free_y") +
+    scale_x_continuous(expand = expansion(mult = c(0, 0.15))) +
+    scale_fill_manual(values = colores) +
+    labs(x = "% del total de ocupadas / ocupados", y = NULL) +
+    tema
+}
+grafico_cno("CNO.Calificacion.Cordoba.sexo", "CNO.Jerarquia.Cordoba.sexo")
+```
+
+### Calificación y jerarquía - Total país
+
+```{r fig.width = 10}
+grafico_cno("CNO.Calificacion.Pais.sexo", "CNO.Jerarquia.Pais.sexo")
+```
+
+Ingresos y transferencias
+=====================================
+
+Row
+-------------------------------------
+
+### Ingreso mensual promedio de la ocupación principal
+
+```{r}
+barras(por_region("Ingresos.horas.Pais.sexo", "Ingresos.horas.Cordoba.sexo"), Region, Ingreso.promedio,
+       etiqueta = function(x) paste0("$", m(x))) +
+  scale_y_continuous(labels = pesos, expand = expansion(mult = c(0, 0.15)))
+```
+
+### Ingreso por hora de la ocupación principal
+
+```{r}
+barras(por_region("Ingresos.horas.Pais.sexo", "Ingresos.horas.Cordoba.sexo"), Region, Ingreso.por.hora,
+       etiqueta = function(x) paste0("$", m(x))) +
+  scale_y_continuous(labels = pesos, expand = expansion(mult = c(0, 0.15)))
+```
+
+Row
+-------------------------------------
+
+### Ingreso mensual de asalariados/as según informalidad
+
+```{r fig.width = 8}
+barras(por_region("Ingresos.horas.Pais.sexo.informalidad", "Ingresos.horas.Cordoba.sexo.informalidad"),
+       Informales, Ingreso.promedio, etiqueta = function(x) paste0("$", m(x))) +
+  scale_y_continuous(labels = pesos, expand = expansion(mult = c(0, 0.15))) +
+  facet_wrap(~ Region)
+```
+
+### Ocupadas y ocupados que cobran AUH / Asig. por Embarazo (%)
+
+```{r}
+barras(por_region("Transferencias.Pais.sexo", "Transferencias.Cordoba.sexo"), Region, Porc.AUH)
+```
+
+Tablas
+=====================================
+
+Row {.tabset}
+-------------------------------------
+
+### Informalidad por edad y sexo
+
+```{r}
+por_region("Informalidad.Pais.edad.sexo", "Informalidad.Cordoba.edad.sexo") %>%
+  filter(Rango.etario %in% edades) %>%
+  select(Region, Rango.etario, Sexo, Asalariados, Informales, Tasa.Informalidad) %>%
+  mutate(across(c(Asalariados, Informales), round), Tasa.Informalidad = round(Tasa.Informalidad, 1)) %>%
+  datatable(filter = "top", rownames = FALSE, options = list(pageLength = 20))
+```
+
+### Informalidad por rama y sexo
+
+```{r}
+por_region("Informalidad.Pais.rama.sexo", "Informalidad.Cordoba.rama.sexo") %>%
+  select(Region, Rama.de.Actividad, Sexo, Asalariados, Informales, Tasa.Informalidad) %>%
+  mutate(across(c(Asalariados, Informales), round), Tasa.Informalidad = round(Tasa.Informalidad, 1)) %>%
+  datatable(filter = "top", rownames = FALSE, options = list(pageLength = 20))
+```
+
+### Ingresos y horas por calificación
+
+```{r}
+por_region("Ingresos.horas.Pais.sexo.calificacion", "Ingresos.horas.Cordoba.sexo.calificacion") %>%
+  select(Region, CALIFICACION, Sexo, Ingreso.promedio, Horas.semanales, Ingreso.por.hora) %>%
+  mutate(across(c(Ingreso.promedio, Ingreso.por.hora), round), Horas.semanales = round(Horas.semanales, 1)) %>%
+  datatable(filter = "top", rownames = FALSE, options = list(pageLength = 20))
+```
+
+### Fuente y notas
+
+**Fuente:** elaboración propia en base a la Encuesta Permanente de Hogares (EPH-INDEC), primer trimestre de 2026.
+
+- **Total país:** total de los 31 aglomerados urbanos relevados por la EPH. **Gran Córdoba:** aglomerado 13.
+- **Informalidad:** asalariados/as ocupados/as sin descuento jubilatorio en su ocupación principal (`PP07H == 2`), sobre el total de asalariados/as.
+- **Ingresos:** ingreso de la ocupación principal (`P21`), ponderado con `PONDIIO`. Ingreso por hora = ingreso mensual / (horas semanales × 4,3).
+- **Transferencias:** AUH / Asignación por Embarazo, planes sociales, seguro de desempleo y Progresar, entre la población ocupada.
+- Todos los datos provienen de los archivos `.csv` que genera el script `procesamiento.R` en la carpeta `resultados/`.

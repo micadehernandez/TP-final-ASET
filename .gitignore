@@ -1,0 +1,13 @@
+# Archivos internos de RStudio
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+
+# Archivos temporales al generar los informes
+*_files/
+*_cache/
+
+# Carpetas de trabajo que no forman parte de la entrega
+respaldos/
+bases_anteriores/

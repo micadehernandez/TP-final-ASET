@@ -1,0 +1,17 @@
+CALIFICACION,Sexo,Poblacion,Porcentaje
+No calificados,Mujer,1363314,22.62
+No calificados,Varón,747669,10.04
+Ns.Nc,Mujer,2976,0.05
+Ns.Nc,Varón,1231,0.02
+Operativos,Mujer,2832406,46.99
+Operativos,Varón,4891468,65.71
+Profesionales,Mujer,638874,10.6
+Profesionales,Varón,669063,8.99
+Técnicos,Mujer,1181077,19.59
+Técnicos,Varón,1128284,15.16
+falta informacion,Mujer,3817,0.06
+falta informacion,Varón,4319,0.06
+mal codificado,Mujer,2012,0.03
+mal codificado,Varón,623,0.01
+otro,Mujer,3080,0.05
+otro,Varón,1423,0.02
