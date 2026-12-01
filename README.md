@@ -4,6 +4,11 @@ Trabajo práctico final del **Curso ASET 2026 – Programación y visualización
 
 Autora: Micaela de Hernández
 
+## Ver el trabajo
+
+- 📄 **Informe:** https://micadehernandez.github.io/TP-final-ASET/informe.html
+- 📊 **Dashboard:** https://micadehernandez.github.io/TP-final-ASET/dashboard.html
+
 ## De qué trata
 
 El trabajo analiza las desigualdades de género en el mercado laboral a partir de la **Encuesta Permanente de Hogares (EPH-INDEC), 1er trimestre de 2026**, comparando el total de los aglomerados urbanos del país con el aglomerado **Gran Córdoba**.
